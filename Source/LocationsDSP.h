@@ -411,7 +411,9 @@ private:
                           * std::pow (0.5f, W.lpOct * wAmt * (1.0f + 0.3f * gust));
         const float gT = lerp (lerp (A.gainNear, A.gainFar, dA), B.gainNear, t)
                          + (W.gainDb + W.gustDb * 0.5f * (gust - 1.0f)) * wAmt;
-        const float ca = std::cos (t * kPi * 0.5f), cb = std::sin (t * kPi * 0.5f);   // Raeume: gleiche Leistung
+        const bool sameRoom = p.placeA == p.placeB;
+        const float ca = sameRoom ? 1.0f - t : std::cos (t * kPi * 0.5f);
+        const float cb = sameRoom ? t : std::sin (t * kPi * 0.5f); // identical reverbs are correlated
         const float wAT = A.rt60 > 0.0f ? dbToLin (lerp (A.wetNear, A.wetFar, dA) + p.roomDb) * ca : 0.0f;
         const float wBT = B.rt60 > 0.0f ? dbToLin (B.wetNear) * cb : 0.0f;
         const float eAT = A.echoMs > 0.0f ? dbToLin (lerp (A.echoNear, A.echoFar, dA) + p.roomDb) * ca : 0.0f;

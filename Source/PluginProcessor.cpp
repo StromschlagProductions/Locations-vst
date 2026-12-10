@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "ParameterText.h"
 
 static juce::String u8 (const char* s) { return juce::String (juce::CharPointer_UTF8 (s)); }
 
@@ -31,9 +32,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout LocationsProcessor::createLa
     jassert (names.size() == loc::kNumPlaces);
 
     auto percent = AudioParameterFloatAttributes().withStringFromValueFunction (
-        [] (float v, int) { return String (roundToInt (v * 100.0f)) + " %"; });
+        [] (float v, int) { return String (roundToInt (v * 100.0f)) + " %"; }).withValueFromStringFunction (stromtext::percent);
     auto decibel = AudioParameterFloatAttributes().withStringFromValueFunction (
-        [] (float v, int) { return String (v, 1) + " dB"; });
+        [] (float v, int) { return String (v, 1) + " dB"; }).withValueFromStringFunction ([] (const String& t) { return stromtext::number (t); });
 
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "placeA", 1 }, "Ort A", names, 1));
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "placeB", 1 }, "Ort B", names, 0));
@@ -41,12 +42,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout LocationsProcessor::createLa
                                                        NormalisableRange<float> (0.0f, 1.0f), 0.0f, percent));
     auto distText = AudioParameterFloatAttributes().withStringFromValueFunction (
         [] (float v, int) { const int pct = roundToInt (v * 100.0f);
-                            return pct <= 0 ? String ("nah") : pct >= 100 ? String ("weit") : String (pct) + " %"; });
+                            return pct <= 0 ? String ("nah") : pct >= 100 ? String ("weit") : String (pct) + " %"; }).withValueFromStringFunction ([] (const String& t) { return t.trim().equalsIgnoreCase ("weit") ? 1.0f : stromtext::percent (t); });
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "distance", 1 }, "Start-Entfernung (Ort A)",
                                                        NormalisableRange<float> (0.0f, 1.0f), 1.0f, distText));
     auto doorText = AudioParameterFloatAttributes().withStringFromValueFunction (
         [] (float v, int) { const int pct = roundToInt (v * 100.0f);
-                            return pct <= 0 ? String ("zu") : pct >= 100 ? String ("offen") : String (pct) + " %"; });
+                            return pct <= 0 ? String ("zu") : pct >= 100 ? String ("offen") : String (pct) + " %"; }).withValueFromStringFunction ([] (const String& t) { return t.trim().equalsIgnoreCase ("offen") ? 1.0f : stromtext::percent (t); });
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "door", 1 }, "Verdeckung (zu-offen)",
                                                        NormalisableRange<float> (0.0f, 1.0f), 1.0f, doorText));
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "barrier", 1 }, "Verdeckung (Art)", barrierNames(), 0));
@@ -55,14 +56,14 @@ juce::AudioProcessorValueTreeState::ParameterLayout LocationsProcessor::createLa
         NormalisableRange<float> r (0.25f, 4.0f);
         r.setSkewForCentre (1.0f);   // Mitte = Original-Echo-Zeit des Ortes
         auto echoText = AudioParameterFloatAttributes().withStringFromValueFunction (
-            [] (float v, int) { return "x" + String (v, 2); });
+            [] (float v, int) { return "x" + String (v, 2); }).withValueFromStringFunction ([] (const String& t) { return stromtext::number (t.trim().trimCharactersAtStart ("xX"), 1.0f); });
         layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "echoTime", 1 }, "Echo-Zeit (nur Draussen)", r, 1.0f, echoText));
     }
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "room", 1 }, "Raumanteil (Ort A)",
                                                        NormalisableRange<float> (-24.0f, 12.0f), 0.0f, decibel));
     auto panText = AudioParameterFloatAttributes().withStringFromValueFunction (
         [] (float v, int) { const int pct = roundToInt (std::abs (v) * 100.0f);
-                            return pct == 0 ? String ("Mitte") : String (v < 0 ? "L " : "R ") + String (pct) + " %"; });
+                            return pct == 0 ? String ("Mitte") : String (v < 0 ? "L " : "R ") + String (pct) + " %"; }).withValueFromStringFunction (stromtext::pan);
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "pan", 1 }, "Quelle L-R (Panorama)",
                                                        NormalisableRange<float> (-1.0f, 1.0f), 0.0f, panText));
     return layout;
@@ -174,15 +175,24 @@ void LocationsProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
 
 void LocationsProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
-    if (auto xml = apvts.copyState().createXml())
-        copyXmlToBinary (*xml, destData);
+    auto state = apvts.copyState();
+    state.setProperty ("theme", uiTheme.load(), nullptr);
+    state.setProperty ("uiW", uiWidth.load(), nullptr);
+    state.setProperty ("uiH", uiHeight.load(), nullptr);
+    if (auto xml = state.createXml()) copyXmlToBinary (*xml, destData);
 }
 
 void LocationsProcessor::setStateInformation (const void* data, int sizeInBytes)
 {
     if (auto xml = getXmlFromBinary (data, sizeInBytes))
         if (xml->hasTagName (apvts.state.getType()))
-            apvts.replaceState (juce::ValueTree::fromXml (*xml));
+        {
+            auto state = juce::ValueTree::fromXml (*xml);
+            uiTheme.store ((int) state.getProperty ("theme", 0) == 1 ? 1 : 0);
+            uiWidth.store (juce::jlimit (340, 2040, (int) state.getProperty ("uiW", 680)));
+            uiHeight.store (juce::jlimit (210, 1260, (int) state.getProperty ("uiH", 420)));
+            apvts.replaceState (state);
+        }
 }
 
 juce::AudioProcessorEditor* LocationsProcessor::createEditor() { return new LocationsEditor (*this); }

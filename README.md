@@ -1,5 +1,7 @@
 # LOCATIONS – Audio Drama Off-Stage Simulator <sub><picture><source media="(prefers-color-scheme: dark)" srcset="docs/symbol-dunkel.png"><img src="docs/symbol-hell.png" alt="Tür mit Schallwellen" height="36"></picture></sub>
 
+Aktuell: **2.1** · [Änderungen und Hinweise](docs/releases/2.1.md)
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dunkel.png">
   <img src="docs/logo-hell.png" alt="Stromschlag Audio" height="64">

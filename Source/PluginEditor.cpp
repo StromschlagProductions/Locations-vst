@@ -1,12 +1,10 @@
 #include "PluginEditor.h"
+#include "ParameterText.h"
 #include <BinaryData.h>
 
 namespace
 {
 juce::String u8 (const char* s) { return juce::String (juce::CharPointer_UTF8 (s)); }
-const char* kThemeProp = "theme";   // 0 = dunkel, 1 = hell (wird mit dem Projekt gespeichert)
-const char* kUiWProp = "uiW";       // Fenstergroesse (wird mit dem Projekt gespeichert)
-const char* kUiHProp = "uiH";
 }
 
 // Farben angelehnt an die Control-Room-App (Schiefer-Gruen + Orange)
@@ -82,7 +80,7 @@ LocationsEditor::LocationsEditor (LocationsProcessor& p) : AudioProcessorEditor 
         c->setFixedAspectRatio ((double) kBaseW / (double) kBaseH);
 
     logo = juce::ImageCache::getFromMemory (BinaryData::logo_png, BinaryData::logo_pngSize);
-    theme = (int) processor.apvts.state.getProperty (kThemeProp, 0) == 1 ? lightTheme() : darkTheme();
+    theme = processor.uiTheme.load() == 1 ? lightTheme() : darkTheme();
     setLookAndFeel (&look);
 
     const auto names = LocationsProcessor::placeNames();
@@ -116,7 +114,15 @@ LocationsEditor::LocationsEditor (LocationsProcessor& p) : AudioProcessorEditor 
         if (a < loc::kFirstOutdoor || loc::place (a).echoMs <= 0.0f) return juce::String ("--");
         return juce::String (juce::roundToInt (loc::place (a).echoMs * (float) v)) + " ms";
     };
-    echo.slider.valueFromTextFunction = [] (const juce::String& t) { return (double) t.getFloatValue(); };
+    echo.slider.valueFromTextFunction = [this] (const juce::String& t)
+    {
+        const int a = juce::roundToInt (processor.apvts.getRawParameterValue ("placeA")->load());
+        const auto text = t.trim();
+        const float value = stromtext::number (text.trimCharactersAtStart ("xX"), 1.0f);
+        if (text.startsWithIgnoreCase ("x")) return (double) value;
+        const float baseMs = loc::place (a).echoMs;
+        return baseMs > 0 ? (double) value / baseMs : 1.0;
+    };
     updateEchoState();
 
     setupKnob (distance, "distance", "Entfernung");
@@ -139,7 +145,7 @@ LocationsEditor::LocationsEditor (LocationsProcessor& p) : AudioProcessorEditor 
     themeButton.onClick = [this]
     {
         theme = theme.dark ? lightTheme() : darkTheme();
-        processor.apvts.state.setProperty (kThemeProp, theme.dark ? 0 : 1, nullptr);
+        processor.uiTheme.store (theme.dark ? 0 : 1);
         applyTheme();
     };
     content.addAndMakeVisible (themeButton);
@@ -169,8 +175,8 @@ LocationsEditor::LocationsEditor (LocationsProcessor& p) : AudioProcessorEditor 
 
     applyTheme();
     // zuletzt gespeicherte Fenstergroesse wiederherstellen (sonst 100 %)
-    const int savedW = (int) processor.apvts.state.getProperty (kUiWProp, kBaseW);
-    const int savedH = (int) processor.apvts.state.getProperty (kUiHProp, kBaseH);
+    const int savedW = processor.uiWidth.load();
+    const int savedH = processor.uiHeight.load();
     juce::ignoreUnused (savedH);   // Hoehe aus dem Seitenverhaeltnis ableiten (altes 1.x-Fenster war niedriger)
     const int restoredW = juce::jlimit (kBaseW / 2, kBaseW * 3, savedW);
     setSize (restoredW, juce::roundToInt ((float) restoredW * (float) kBaseH / (float) kBaseW));
@@ -326,8 +332,8 @@ void LocationsEditor::resized()
 {
     if (sizeReady)
     {
-        processor.apvts.state.setProperty (kUiWProp, getWidth(), nullptr);
-        processor.apvts.state.setProperty (kUiHProp, getHeight(), nullptr);
+        processor.uiWidth.store (getWidth());
+        processor.uiHeight.store (getHeight());
     }
     uiScale = std::min ((float) getWidth() / kBaseW, (float) getHeight() / kBaseH);
     content.setTransform (juce::AffineTransform::scale (uiScale));

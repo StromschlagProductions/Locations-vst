@@ -36,6 +36,7 @@ public:
     static juce::StringArray barrierNames();
     static juce::StringArray weatherNames();
     juce::AudioProcessorValueTreeState apvts;
+    std::atomic<int> uiTheme { 0 }, uiWidth { 680 }, uiHeight { 420 };
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
